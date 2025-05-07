@@ -1,0 +1,5 @@
+{
+    "ClientId": "ydziuGXs58FCuGwGBog2rc0jH2N8PxZHdIv7pLnAK9HKGu9b",
+    "ClientSecret": "Fje4SxxxxxxxxJhwCxxXErkzR",
+    "RedirectUri": "http://localhost:3000/callback"
+}

@@ -1,0 +1,108 @@
+﻿<UserControl
+    x:Class="ACG_BulkFoldersUpload.Views.UploadOverlayView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="clr-namespace:ACG_BulkFoldersUpload.Views"
+    xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    HorizontalAlignment="Stretch"
+    VerticalAlignment="Stretch"
+    DataContext="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=DataContext}"
+    mc:Ignorable="d">
+    <Grid>
+        <!--  ☁️ Uploading Overlay  -->
+        <materialDesign:TransitioningContent
+            Grid.Row="1"
+            Grid.ColumnSpan="2"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            Panel.ZIndex="999">
+
+            <Border
+                Padding="30"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="12"
+                Width="750">               
+                
+                <!--  Upload Info  -->
+                <StackPanel Orientation="Vertical">
+                    <!--  Animated Spinner  -->
+                    <materialDesign:PackIcon
+                        Width="80"
+                        Height="80"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource MaterialDesign.Brush.Primary}"
+                        Kind="Loading"
+                        RenderTransformOrigin="0.5,0.5">
+                        <materialDesign:PackIcon.RenderTransform>
+                            <RotateTransform Angle="0" />
+                        </materialDesign:PackIcon.RenderTransform>
+                        <materialDesign:PackIcon.Triggers>
+                            <EventTrigger RoutedEvent="Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard RepeatBehavior="Forever">
+                                        <DoubleAnimation
+                                            Storyboard.TargetProperty="(RenderTransform).(RotateTransform.Angle)"
+                                            From="0"
+                                            To="360"
+                                            Duration="0:0:1" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </materialDesign:PackIcon.Triggers>
+                    </materialDesign:PackIcon>
+                    <TextBlock
+                        Margin="0,10,0,0"
+                        HorizontalAlignment="Center"
+                        FontSize="18"
+                        Text="{Binding UploadStatus}" />
+
+                    <ProgressBar
+                        
+                        Height="10"
+                        Margin="0,10,0,0"
+                        BorderThickness="0"
+                        HorizontalAlignment="Stretch"
+                        Background="{StaticResource MaterialDesignShadowBrush}"
+                        Foreground="{DynamicResource MaterialDesign.Brush.Primary.Light}"
+                        Maximum="{Binding TotalFilesToUpload}"
+                        Minimum="0"
+                        Value="{Binding CurrentUploadIndex}" />
+                    <TextBlock
+                        Margin="0,10,0,0"
+                        HorizontalAlignment="Center"
+                        FontSize="12"
+                        Text="{Binding UploadProgress}" />
+
+                    <!--<Border
+                        MaxHeight="300"                       
+                        Padding="8"
+                        HorizontalAlignment="Stretch"                       
+                        BorderBrush="#444"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding UploadActivityLog}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Margin="0,2"
+                                            FontSize="12"                                           
+                                            Text="{Binding}"
+                                            TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>-->
+
+                </StackPanel>
+
+
+            </Border>
+        </materialDesign:TransitioningContent>
+    </Grid>
+</UserControl>

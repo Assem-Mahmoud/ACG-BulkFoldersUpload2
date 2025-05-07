@@ -1,0 +1,192 @@
+﻿<UserControl
+    x:Class="ACG_BulkFoldersUpload.Views.AccPanelView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="clr-namespace:ACG_BulkFoldersUpload.Views"
+    xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    HorizontalAlignment="Stretch"
+    VerticalAlignment="Stretch"
+    mc:Ignorable="d">
+    <Grid>
+        <materialDesign:Card
+            Margin="10,10,10,0"
+            Padding="10"
+            materialDesign:ShadowAssist.Darken="True"
+            Background="White"
+            BorderBrush="#D0D0D0"
+            BorderThickness="1"
+            UniformCornerRadius="5">
+
+            <Grid>
+                <!--  Login UI (shown only when NOT authenticated)  -->
+                <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <materialDesign:PackIcon
+                            Width="50"
+                            Height="50"
+                            HorizontalAlignment="Center"
+                            Foreground="#999"
+                            Kind="FolderAlertOutline" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontStyle="Italic"
+                            Foreground="#999"
+                            Text="You are not connected,Kindly login first!" />
+                        <Button
+                            Grid.Row="1"
+                            Width="100"
+                            Margin="0,10,0,10"
+                            HorizontalAlignment="Center"
+                            Command="{Binding LoginAndLoadCommand}"
+                            Style="{StaticResource MaterialDesignOutlinedButton}">
+                            <DockPanel>
+                                <materialDesign:PackIcon
+                                    Width="25"
+                                    Height="25"
+                                    Margin="0,0,5,0"
+                                    VerticalAlignment="Center"
+                                    Kind="Login" />
+                                <TextBlock VerticalAlignment="Center" Text="Login" />
+                            </DockPanel>
+                        </Button>
+
+                    </StackPanel>
+                </Grid>
+
+                <!--  Main ACC UI (shown only after login)  -->
+                <Grid Visibility="{Binding IsAuthenticated, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+
+                    </Grid.RowDefinitions>
+
+                    <!--  Hub Selection  -->
+                    <StackPanel Grid.Row="0" Orientation="Vertical">
+
+                        <ComboBox
+                            Margin="0,0,0,20"
+                            Padding="10"
+                            materialDesign:HintAssist.HelperText="Hubs list"
+                            materialDesign:HintAssist.Hint="Select your hub"
+                            materialDesign:HintAssist.IsFloating="False"
+                            DisplayMemberPath="Name"
+                            IsEnabled="{Binding IsLoading, Converter={StaticResource InverseBoolConverter}}"
+                            ItemsSource="{Binding Hubs}"
+                            SelectedItem="{Binding SelectedHub, Mode=TwoWay}"
+                            Style="{StaticResource MaterialDesignOutlinedComboBox}" />
+                    </StackPanel>
+
+                    <!--  Project Selection  -->
+                    <StackPanel Grid.Row="1" Orientation="Vertical">
+                        <ComboBox
+                            Margin="0,10,0,20"
+                            Padding="10"
+                            materialDesign:HintAssist.HelperText="Projects list"
+                            materialDesign:HintAssist.Hint="Project"
+                            materialDesign:HintAssist.IsFloating="False"
+                            DisplayMemberPath="Name"
+                            ItemsSource="{Binding Projects}"
+                            SelectedItem="{Binding SelectedProject, Mode=TwoWay}"
+                            Style="{StaticResource MaterialDesignOutlinedComboBox}">
+                            <ComboBox.IsEnabled>
+                                <MultiBinding Converter="{StaticResource DisableWhenNullOrLoadingConverter}">
+                                    <Binding Path="IsLoading" />
+                                    <Binding Path="SelectedHub" />
+                                </MultiBinding>
+                            </ComboBox.IsEnabled>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <!--  ACC Folder Tree + Placeholder  -->
+                    <ScrollViewer
+                        Grid.Row="2"
+                        CanContentScroll="True"
+                        PreviewMouseWheel="TreeViewScroll_PreviewMouseWheel"
+                        VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <TreeView ItemsSource="{Binding RootFolders}" SelectedItemChanged="TreeView_SelectedItemChanged">
+                                <TreeView.ItemContainerStyle>
+                                    <Style BasedOn="{StaticResource MaterialDesignTreeViewItem}" TargetType="TreeViewItem">
+                                        <EventSetter Event="Expanded" Handler="AccFolderTree_Expanded" />
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
+
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <DockPanel>
+                                            <materialDesign:PackIcon
+                                                Width="18"
+                                                Height="18"
+                                                Margin="0,0,5,0"
+                                                Kind="Folder" />
+                                            <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
+
+                                            <!--  Spinner  -->
+                                            <materialDesign:PackIcon
+                                                Width="16"
+                                                Height="16"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Foreground="{DynamicResource PrimaryHueMidBrush}"
+                                                Kind="Loading"
+                                                RenderTransformOrigin="0.5,0.5"
+                                                Visibility="{Binding IsLoadingChildren, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <materialDesign:PackIcon.RenderTransform>
+                                                    <RotateTransform x:Name="SpinnerRotate" Angle="0" />
+                                                </materialDesign:PackIcon.RenderTransform>
+
+                                                <materialDesign:PackIcon.Triggers>
+                                                    <EventTrigger RoutedEvent="Loaded">
+                                                        <BeginStoryboard>
+                                                            <Storyboard RepeatBehavior="Forever">
+                                                                <DoubleAnimation
+                                                                    Storyboard.TargetProperty="(RenderTransform).(RotateTransform.Angle)"
+                                                                    From="0"
+                                                                    To="360"
+                                                                    Duration="0:0:1" />
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </EventTrigger>
+                                                </materialDesign:PackIcon.Triggers>
+                                            </materialDesign:PackIcon>
+                                        </DockPanel>
+
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+
+
+
+                            <!--  No Project Placeholder  -->
+                            <StackPanel
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Orientation="Vertical"
+                                Visibility="{Binding SelectedProject, Converter={StaticResource NullToVisibilityConverter}}">
+                                <materialDesign:PackIcon
+                                    Width="50"
+                                    Height="50"
+                                    HorizontalAlignment="Center"
+                                    Foreground="#999"
+                                    Kind="FolderAlertOutline" />
+                                <TextBlock
+                                    FontStyle="Italic"
+                                    Foreground="#999"
+                                    Text="No Project is selected" />
+                            </StackPanel>
+
+                        </Grid>
+                    </ScrollViewer>
+
+
+
+
+                </Grid>
+            </Grid>
+        </materialDesign:Card>
+    </Grid>
+</UserControl>
