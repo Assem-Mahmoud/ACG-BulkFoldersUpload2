@@ -10,10 +10,10 @@
 		<AssemblyName>ACG_Bridge</AssemblyName>
 		<TargetFramework>net8.0-windows</TargetFramework>
 		<ApplicationIcon>AppIcon.ico</ApplicationIcon>
-		<Version>1.1</Version>
-		<AssemblyVersion>1.1</AssemblyVersion>
-		<FileVersion>1.1</FileVersion>
-		<PackageVersion>1.1</PackageVersion>
+		<Version>1.6</Version>
+		<AssemblyVersion>1.6</AssemblyVersion>
+		<FileVersion>1.6</FileVersion>
+		<PackageVersion>1.6</PackageVersion>
 		<Title>ACG Bridge</Title>
 		<Product>ACG Bridge</Product>
 		<Company>GROUP AMANA</Company>

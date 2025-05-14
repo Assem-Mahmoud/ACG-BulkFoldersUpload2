@@ -15,11 +15,11 @@ namespace ACG_BulkFoldersUpload.Services
         private const string ClientId = "ydziuGXs58FCuGwGBog2rc0jH2N8PxZHdIv7pLnAK9HKGu9b";
         private const string RedirectUri = "http://localhost:3000/callback";
         private const string Scopes = "data:read data:write data:create account:read";
-        private string _codeVerifier;
-        private string _codeChallenge;
+        private string? _codeVerifier;
+        private string? _codeChallenge;
 
-        public string AccessToken { get; private set; }
-        public string RefreshToken { get; private set; }
+        public string? AccessToken { get; private set; }
+        public string? RefreshToken { get; private set; }
         public DateTime TokenExpiresAt { get; private set; }
 
         public string BuildLoginUrl()
@@ -155,16 +155,16 @@ namespace ACG_BulkFoldersUpload.Services
     }
     public class TokenResponse
     {
-        public string access_token { get; set; }
-        public string refresh_token { get; set; }
-        public string token_type { get; set; }
+        public string? access_token { get; set; }
+        public string? refresh_token { get; set; }
+        public string? token_type { get; set; }
         public int expires_in { get; set; }
     }
 
     public class StoredTokenModel
     {
-        public string AccessToken { get; set; }
-        public string RefreshToken { get; set; }
+        public string? AccessToken { get; set; }
+        public string? RefreshToken { get; set; }
         public DateTime ExpiresAt { get; set; }
     }
 }

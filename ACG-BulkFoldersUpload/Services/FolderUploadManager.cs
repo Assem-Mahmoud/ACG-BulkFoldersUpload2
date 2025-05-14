@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ACG_Bridge.Const;
+using ACG_Bridge.Models;
 using ACG_BulkFoldersUpload.Helpers;
 using ACG_BulkFoldersUpload.Models;
 using ACG_BulkFoldersUpload.Services;
@@ -41,10 +42,12 @@ namespace ACG_BulkFoldersUpload.Services
             _setProgress = setProgress;
         }
 
-        public async Task UploadFolderRecursiveParallelAsync(FileSystemItemModel localFolder, string accParentFolderId, string projectId)
+        public async Task UploadFolderRecursiveParallelAsync(FileSystemItemModel localFolder, string accParentFolderId, string projectId, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             Log($"=> Preparing to Upload...");
-            string accFolderId = await _dataService.EnsureFolderExistsAsync(projectId, accParentFolderId, localFolder.Name);
+            string accFolderId = await _dataService.EnsureFolderExistsAsync(projectId, accParentFolderId, localFolder.Name,Log);
 
             var smallFiles = localFolder.Children
                 .Where(f => !f.IsFolder && new FileInfo(f.FullPath).Length <= UploadConfig.LargeFileThreshold)
@@ -55,25 +58,27 @@ namespace ACG_BulkFoldersUpload.Services
                 .ToList();
 
             if (smallFiles.Any())
-                await UploadFilesParallelAsync(smallFiles, accFolderId, projectId, 5, false);
+                await UploadFilesParallelAsync(smallFiles, accFolderId, projectId, 5, false, cancellationToken);
 
             if (largeFiles.Any())
-                await UploadFilesParallelAsync(largeFiles, accFolderId, projectId, 2, true);
+                await UploadFilesParallelAsync(largeFiles, accFolderId, projectId, 2, true, cancellationToken);
 
             foreach (var subFolder in localFolder.Children.Where(c => c.IsFolder))
             {
-                await UploadFolderRecursiveParallelAsync(subFolder, accFolderId, projectId);
+                await UploadFolderRecursiveParallelAsync(subFolder, accFolderId, projectId, cancellationToken);
             }
         }
 
-        private async Task UploadFilesParallelAsync(List<FileSystemItemModel> files, string accFolderId, string projectId, int maxParallelism, bool multipleUpload)
+        private async Task UploadFilesParallelAsync(List<FileSystemItemModel> files, string accFolderId, string projectId, int maxParallelism, bool multipleUpload, CancellationToken cancellationToken)
         {
             using var semaphore = new SemaphoreSlim(maxParallelism);
             var uploadTasks = new List<Task>();
 
             foreach (var file in files)
             {
-                await semaphore.WaitAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+                await semaphore.WaitAsync(cancellationToken);
+
 
                 var task = Task.Run(async () =>
                 {
@@ -84,13 +89,17 @@ namespace ACG_BulkFoldersUpload.Services
 
                         if (multipleUpload)
                         {                          
-                            await _dataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath, Log);
+                            await _dataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath, cancellationToken, Log);
                         }
                         else
                         {
                             await ExecuteUploadStepAsync(() =>
-                                _dataService.UploadFileAsync(projectId, accFolderId, file.FullPath), file.Name);
+                                _dataService.UploadFileAsync(projectId, accFolderId, file.FullPath), file.Name,cancellationToken);
                         }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Log($"❌ Upload canceled: {file.Name}");
                     }
                     catch (Exception ex)
                     {
@@ -109,15 +118,19 @@ namespace ACG_BulkFoldersUpload.Services
             await Task.WhenAll(uploadTasks);
         }
 
-        private async Task<UploadResult> ExecuteUploadStepAsync(Func<Task> uploadAction, string fileName, int maxAttempts = 2)
+        private async Task<UploadResult> ExecuteUploadStepAsync(Func<Task> uploadAction, string fileName, CancellationToken cancellationToken, int maxAttempts = 3)
         {
+            int delay = 1000; // Initial delay (1 second)
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
+                cancellationToken.ThrowIfCancellationRequested(); // 🔥 Support for cancellation
                 try
                 {
                     await _sessionManager.EnsureTokenValidAsync();
 
-                    if (attempt > 1)
+                    if (attempt == 1)
+                        Log($"🚀 Uploading {fileName} (attempt {attempt}/{maxAttempts})...");
+                    else 
                         Log($"🔁 Retrying {fileName} (attempt {attempt}/{maxAttempts})...");
 
                     await uploadAction();
@@ -139,6 +152,28 @@ namespace ACG_BulkFoldersUpload.Services
                             throw new Exception("Token refresh failed, cannot continue.");
                         }
                     }
+                    // ⚡ Detect Quota Exceeded (429 TooManyRequests)
+                    if (ex.Message.Contains("429") || ex.Message.Contains("TooManyRequests") || ex.Message.Contains("Quota limit exceeded"))
+                    {
+                        Log($"⚠️ Quota limit exceeded for {fileName} (attempt {attempt}/{maxAttempts}).");
+
+                        if (attempt == maxAttempts)
+                        {
+                            Log($"❌ Quota limit exceeded for {fileName} after {maxAttempts} attempts.");
+                            return new UploadResult
+                            {
+                                Success = false,
+                                FileName = fileName,
+                                ErrorMessage = "Quota limit exceeded (Too Many Requests)",
+                                WasRetried = true
+                            };
+                        }
+
+                        // Exponential backoff delay
+                        await Task.Delay(delay);
+                        delay *= 2; // Double the delay with each retry
+                        continue;
+                    }
 
                     if (attempt == maxAttempts)
                     {
@@ -147,7 +182,7 @@ namespace ACG_BulkFoldersUpload.Services
                         return new UploadResult { Success = false, FileName = fileName, ErrorMessage = ex.Message, WasRetried = true };
                     }
 
-                    await Task.Delay(1000);
+                    await Task.Delay(delay);
                 }
             }
 

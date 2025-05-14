@@ -8,8 +8,8 @@ namespace ACG_BulkFoldersUpload.Models
 {
     public class AccProjectModel
     {
-        public string Id { get; set; }
-        public string Name { get; set; }
-        public string RootFolderId { get; set; }
+        public required string Id { get; set; }
+        public required string Name { get; set; }
+        public required string RootFolderId { get; set; }
     }
 }

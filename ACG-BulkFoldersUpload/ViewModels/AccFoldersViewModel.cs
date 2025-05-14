@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows;
 using ACG_BulkFoldersUpload.Helpers;
 using ACG_BulkFoldersUpload.Models;
 using ACG_BulkFoldersUpload.Services;
@@ -14,8 +16,9 @@ namespace ACG_BulkFoldersUpload.ViewModels
 {
     public partial class AccFoldersViewModel : ObservableObject
     {
-      
+
         private ApsSessionManager _apsSessionManager;
+        private AccProjectModel _lastValidSelectedProject;
 
         public ApsDataService DataService;
 
@@ -35,6 +38,27 @@ namespace ACG_BulkFoldersUpload.ViewModels
         [ObservableProperty] private bool isUploading;
         [ObservableProperty] private string uploadStatus;
         [ObservableProperty] private ObservableCollection<AccFolderModel> rootFolders = new();
+
+        [ObservableProperty]
+        private string searchText;
+
+        [ObservableProperty] private ObservableCollection<AccProjectModel> filteredProjects  = new();
+
+        [ObservableProperty]
+        private bool isDropdownOpen;
+
+        private System.Timers.Timer _debounceTimer;
+
+ 
+
+        [ObservableProperty]
+        private bool isSearchEmpty;
+
+
+
+        // Temporary project for search filtering (not directly selected)
+        private AccProjectModel _temporarySelectedProject;     
+
 
         public string UploadProgress => $"File {CurrentUploadIndex} of {TotalFilesToUpload}";
 
@@ -56,6 +80,12 @@ namespace ACG_BulkFoldersUpload.ViewModels
         {
             _apsSessionManager = apsSessionManager;
             DataService = apsDataService;
+
+            FilteredProjects = new ObservableCollection<AccProjectModel>();
+            _debounceTimer = new System.Timers.Timer();
+            _debounceTimer.Interval = 300; // 300ms debounce delay
+            _debounceTimer.AutoReset = false;
+            _debounceTimer.Elapsed += (s, e) => FilterProjects();
         }
 
         [RelayCommand]
@@ -82,7 +112,7 @@ namespace ACG_BulkFoldersUpload.ViewModels
                 Hubs = new ObservableCollection<AccHubModel>(loadedHubs);
                 IsAuthenticated = true; // ✅ trigger UI switch
 
-                
+
                 // Save token for future reuse
                 TokenStorage.SaveToken(new StoredTokenModel
                 {
@@ -120,8 +150,20 @@ namespace ACG_BulkFoldersUpload.ViewModels
 
             try
             {
+                await _apsSessionManager.EnsureTokenValidAsync();
                 var loadedProjects = await DataService.GetProjectsAsync(hubId);
                 Projects = new ObservableCollection<AccProjectModel>(loadedProjects);
+                FilteredProjects = [.. Projects]; ;
+            }
+            catch(Exception ex)
+            {
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+
+                SnackbarService.ShowError($"An unexpected error occurred while retrieving Projects. Please check the logs.");
+
+                return;
             }
             finally
             {
@@ -131,6 +173,12 @@ namespace ACG_BulkFoldersUpload.ViewModels
 
         partial void OnSelectedProjectChanged(AccProjectModel project)
         {
+            // Store the last valid project if a new one is selected
+            if (project==null) return;
+           
+           
+            _lastValidSelectedProject = project;
+
             LoadRootFolderAsync(project);
         }
 
@@ -140,36 +188,62 @@ namespace ACG_BulkFoldersUpload.ViewModels
                 return;
 
             IsLoading = true;
+            RootFolders.Clear();
 
             try
             {
-                var topFolders = await DataService.GetFolderContentsAsync(project.Id, project.RootFolderId);
+                bool valid = await _apsSessionManager.EnsureTokenValidAsync();
+                if (!valid)
+                {
+                    SnackbarService.ShowError("Failed to validate APS token. Please re-authenticate.");                  
+                    return;
+                }
+
+                // Step 1: Get Accessible Top-Level Folders (Dynamic Detection)
+                var topFolders = await DataService.GetTopFoldersAsync(project.Id, SelectedHub.Id);
                 var projectFilesFolder = topFolders.FirstOrDefault(f => f.Name == "Project Files");
 
+                if (projectFilesFolder == null)
+                {
+                    SnackbarService.ShowError("Project Files folder not found. Please check your permissions.");
+                    
+                    return;
+                }
+
+                
                 // Always initialize Children — even if it'll stay empty
                 projectFilesFolder.Children = new ObservableCollection<AccFolderModel>();
 
-                // Check if it has child folders
+                // Step 2: Load Subfolders (Parallel for Speed)
                 var subFolders = await DataService.GetFolderContentsAsync(project.Id, projectFilesFolder.Id);
-                var foldersOnly = subFolders.Where(f => f.Type == "folders");
+                var foldersOnly = subFolders.Where(f => f.Type == "folders").ToList();
 
-                foreach (var folder in foldersOnly)
+                var folderTasks = foldersOnly.Select(async folder =>
                 {
                     folder.Children = new ObservableCollection<AccFolderModel>();
 
                     bool hasSub = await HasChildrenAsync(project.Id, folder.Id);
                     if (hasSub)
-                        folder.Children.Add(null); // only for child folders, not root
+                        folder.Children.Add(null); // Placeholder for lazy loading
+                });
 
+                await Task.WhenAll(folderTasks); // Parallel loading
+
+                // Step 3: Add Loaded Folders to Root
+                foreach (var folder in foldersOnly)
+                {
                     projectFilesFolder.Children.Add(folder);
                 }
 
-                RootFolders.Clear();
                 RootFolders.Add(projectFilesFolder);
             }
             catch (Exception ex)
             {
-                throw new Exception($"[Loading Folders] {ex.Message}", ex);                
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+                SnackbarService.ShowError("Loading Folders Failed,Check logs.");
+                return;
             }
             finally
             {
@@ -218,7 +292,7 @@ namespace ACG_BulkFoldersUpload.ViewModels
         public async Task<bool> TryLoginWithSavedTokenAsync(string token)
         {
             try
-            {             
+            {
                 var loadedHubs = await DataService.GetHubsAsync(); // 🔐 Validates token
                 Hubs = new ObservableCollection<AccHubModel>(loadedHubs);
                 IsAuthenticated = true;
@@ -241,8 +315,53 @@ namespace ACG_BulkFoldersUpload.ViewModels
             IsAuthenticated = false;
         }
 
+        partial void OnSearchTextChanged(string value)
+        {
+            FilterProjects();
+            IsDropdownOpen = true;
+        }
+
+        private void FilterProjects()
+        {
+            FilteredProjects.Clear();
+            if (string.IsNullOrWhiteSpace(SearchText))
+            {
+                foreach (var project in Projects)
+                    FilteredProjects.Add(project);
+
+                IsDropdownOpen = false;
+                IsSearchEmpty = false;
+
+                // Restore the last valid project if no project is selected
+                if (_lastValidSelectedProject != null)
+                {
+                    SelectedProject = _lastValidSelectedProject;
+                }
+            }
+            else
+            {
+                var filtered = Projects
+                    .Where(p => p.Name.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                foreach (var project in filtered)
+                    FilteredProjects.Add(project);
+
+                IsDropdownOpen = true;
+                IsSearchEmpty = !filtered.Any();
+            }
 
 
+        }
+        // Method called when user explicitly selects a project
+        public void SelectProjectByClick(AccProjectModel project)
+        {
+            if (project == null) return;
+
+            _lastValidSelectedProject = project;
+            SelectedProject = _lastValidSelectedProject;
+            IsDropdownOpen = false;
+        }
 
 
     }

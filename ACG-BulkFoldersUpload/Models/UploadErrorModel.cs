@@ -8,8 +8,8 @@ namespace ACG_BulkFoldersUpload.Models
 {
     public class UploadErrorModel
     {
-        public string FileName { get; set; }
-        public string ErrorMessage { get; set; }
+        public required string FileName { get; set; }
+        public required string ErrorMessage { get; set; }
         public DateTime Timestamp { get; set; }
     }
 

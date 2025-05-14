@@ -11,8 +11,8 @@ namespace ACG_BulkFoldersUpload.Models
 {
     public partial class AccFolderModel :ObservableObject
     {
-        public string Id { get; set; }
-        public string Name { get; set; }
+        public required string Id { get; set; }
+        public required string Name { get; set; }
         public string Type { get; set; } = "folders"; // default
         public ObservableCollection<AccFolderModel> Children { get; set; } = new();
         public bool IsLoaded { get; set; } = false;

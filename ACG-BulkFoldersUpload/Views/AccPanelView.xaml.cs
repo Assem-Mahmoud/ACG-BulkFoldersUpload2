@@ -102,10 +102,38 @@ namespace ACG_BulkFoldersUpload.Views
 
                     folder.IsLoaded = true;
                 }
+                catch(Exception ex)
+                {
+                    throw new Exception(ex.Message);
+                }
                 finally
                 {
                     folder.IsLoadingChildren = false;
                     ViewModel.IsLoading = false;
+                }
+            }
+        }
+        // MainView.xaml.cs (or your view code-behind)
+        private void ProjectItem_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement element && element.DataContext is AccProjectModel project)
+            {
+                // Access the ViewModel and trigger the selection method
+                if (DataContext is AccFoldersViewModel viewModel)
+                {
+                    viewModel.SelectProjectByClick(project);
+                }
+            }
+        }
+
+        private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (e.AddedItems.Count > 0 && e.AddedItems[0] is AccProjectModel project)
+            {
+                // Access the ViewModel and trigger the selection method
+                if (DataContext is AccFoldersViewModel viewModel)
+                {
+                    viewModel.SelectProjectByClick(project);
                 }
             }
         }

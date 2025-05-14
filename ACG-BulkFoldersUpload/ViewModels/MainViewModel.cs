@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
+using ACG_Bridge.Models;
 using ACG_BulkFoldersUpload.Helpers;
 using ACG_BulkFoldersUpload.Models;
 using ACG_BulkFoldersUpload.Services;
@@ -54,6 +55,9 @@ namespace ACG_BulkFoldersUpload.ViewModels
         partial void OnTotalFilesToUploadChanged(int oldValue, int newValue) =>
             OnPropertyChanged(nameof(UploadProgress));
 
+        private CancellationTokenSource _uploadCancellationTokenSource;
+
+
         public MainViewModel()
         {
             SessionManager = new ApsSessionManager(new ApsAuthService());
@@ -62,7 +66,7 @@ namespace ACG_BulkFoldersUpload.ViewModels
             AccVM = new AccFoldersViewModel(SessionManager, DataService);
         }
 
-       
+
         public async Task InitializeAsync()
         {
             UploadStatus = "Checking saved session...";
@@ -125,162 +129,129 @@ namespace ACG_BulkFoldersUpload.ViewModels
         [RelayCommand]
         public async Task UploadFolderAsync()
         {
-
             if (LocalVM.SelectedLocalFolder == null || AccVM.SelectedAccTargetFolder == null || AccVM.SelectedProject == null)
             {
-                SnackbarService.ShowWarning("Please make sure to select target ACC folder and upload local folders first");
+                SnackbarService.ShowWarning("⚠️ Please select both target ACC folder and local folder to upload.");
                 return;
             }
 
             await SessionManager.EnsureTokenValidAsync();
-            //DataService.UpdateBearerToken(SessionManager.AccessToken);
-
 
             IsUploading = true;
-            UploadStatus = "Preparing upload...";
+            UploadStatus = "🚀 Preparing upload...";
             UploadActivityLog.Clear();
             UploadErrors.Clear();
             CurrentUploadIndex = 0;
             TotalFilesToUpload = CountFiles(LocalVM.SelectedLocalFolder);
 
+            _uploadCancellationTokenSource = new CancellationTokenSource();
+            var cancellationToken = _uploadCancellationTokenSource.Token;
+
+            LogUploadActivity($"🔹 Starting upload - Total Files: {TotalFilesToUpload}");
+            SnackbarService.ShowInfo("🚀 Upload started...");
+
             try
             {
                 var manager = new UploadManager(
-    DataService,
-    SessionManager,
-    UploadActivityLog,
-    UploadErrors,
-    status => UploadStatus = status,
-    delta => CurrentUploadIndex += delta,
-    value => CurrentUploadIndex = value // ← _setProgress delegate
-);
+                    DataService,
+                    SessionManager,
+                    UploadActivityLog,
+                    UploadErrors,
+                    status => UploadStatus = status,
+                    delta => CurrentUploadIndex += delta,
+                    value => CurrentUploadIndex = value // ← _setProgress delegate
+                );
 
+                await manager.UploadFolderRecursiveParallelAsync(
+                    LocalVM.SelectedLocalFolder,
+                    AccVM.SelectedAccTargetFolder.Id,
+                    AccVM.SelectedProject.Id,
+                    cancellationToken
+                );
 
-                await manager.UploadFolderRecursiveParallelAsync(LocalVM.SelectedLocalFolder,
-                     AccVM.SelectedAccTargetFolder.Id,
-                     AccVM.SelectedProject.Id);
-                //await UploadFolderRecursiveParallelAsync(LocalVM.SelectedLocalFolder,
-                //     AccVM.SelectedAccTargetFolder.Id,
-                //     AccVM.SelectedProject.Id);
-
-                RefreshAccFolderTree();
-
-                //SnackbarService.ShowSuccess("Upload completed successfully!.Check the logs for details");
-
-            }
-            catch (Exception ex)
-            {
-                SnackbarService.ShowError("Error occured!.Check the logs for details ");
-
-                LogUploadActivity($"Critical upload failure: {ex.Message}");
-
-            }
-            finally
-            {
-
-                LogUploadActivity($"✅ Uploading completed...");
-                string logPath = LogPaths.CreateLogFilePath("Upload");
-
-                await File.WriteAllLinesAsync(logPath, UploadActivityLog);               
+              
 
                 if (UploadErrors.Any())
                 {
-                    
-                    SnackbarService.ShowWarning("Upload completed with some errors! Check the logs.");
+                    SnackbarService.ShowWarning("⚠️ Upload completed with some errors! Check the logs.");
+                    LogUploadActivity($"⚠️ Upload completed with {UploadErrors.Count} errors.");
                 }
                 else
                 {
-                    SnackbarService.ShowSuccess("Upload completed successfully!");
+                    SnackbarService.ShowSuccess("✅ Upload completed successfully!");
+                    LogUploadActivity($"✅ Upload completed successfully without errors.");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                SnackbarService.ShowWarning("⚡ Upload canceled by user.");
+                LogUploadActivity("❌ Upload canceled by user.");
 
+              
+            }
+            catch (Exception ex)
+            {
+                SnackbarService.ShowError("❌ Critical error occurred during upload. Check the logs.");
+                LogUploadActivity($"❌ Critical upload failure: {ex.Message}");
+            }
+            finally
+            {
+                RefreshAccFolderTree(); // Re-Fetching ACC project folders
 
+                LogUploadActivity($"✅ Uploading process ended.");
 
+                // 🔥 Automatically save logs to a file
+                string logPath = LogPaths.CreateLogFilePath("Upload");
+                await File.WriteAllLinesAsync(logPath, UploadActivityLog);
+                LogUploadActivity($"📄 Logs saved at: {logPath}");
 
-                await Task.Delay(1000); // Small UX pause
+                _uploadCancellationTokenSource?.Dispose();
+                await Task.Delay(500); // Smooth UX pause
                 IsUploading = false;
             }
         }
 
 
-        private async Task UploadFolderRecursiveParallelAsync(FileSystemItemModel localFolder, string accParentFolderId, string projectId)
-        {
-            var uploadTasks = new List<Task>();
 
-            // 🔥 1. Split files into small and large
-            var smallFiles = localFolder.Children
-                .Where(f => !f.IsFolder && new FileInfo(f.FullPath).Length <= 50 * 1024 * 1024) // 50MB threshold
-                .ToList();
+        //private async Task UploadFilesParallelAsync(List<FileSystemItemModel> files, string accFolderId, string projectId, int maxParallelism)
+        //{
+        //    var uploadTasks = new List<Task>();
+        //    using var semaphore = new SemaphoreSlim(maxParallelism);
 
-            var largeFiles = localFolder.Children
-                .Where(f => !f.IsFolder && new FileInfo(f.FullPath).Length > 50 * 1024 * 1024) // 50MB threshold
-                .ToList();
+        //    foreach (var file in files)
+        //    {
+        //        await semaphore.WaitAsync();
 
-            // ✅ 2. Create parent folder in ACC
-            string accFolderId = await DataService.EnsureFolderExistsAsync(projectId, accParentFolderId, localFolder.Name);
+        //        var task = Task.Run(async () =>
+        //        {
+        //            try
+        //            {
+        //                UploadStatus = $"Uploading {file.Name}";
+        //                CurrentUploadIndex++;
 
-            // ✅ 3. Upload small files first (5 parallel)
-            if (smallFiles.Any())
-            {
-                await UploadFilesParallelAsync(smallFiles, accFolderId, projectId, 5);
-            }
+        //                if (new FileInfo(file.FullPath).Length <= 100 * 1024 * 1024) // 🔥 Small
+        //                {
+        //                    await ExecuteUploadStepAsync(
+        //                        () => DataService.UploadFileAsync(projectId, accFolderId, file.FullPath),
+        //                        file.Name
+        //                    );
+        //                }
+        //                else // 🔥 Large
+        //                {                      
+        //                    await DataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath);
+        //                }
+        //            }
+        //            finally
+        //            {
+        //                semaphore.Release();
+        //            }
+        //        });
 
-            // ✅ 4. Upload large files (2 parallel)
-            if (largeFiles.Any())
-            {
-                await UploadFilesParallelAsync(largeFiles, accFolderId, projectId, 2);
-            }
+        //        uploadTasks.Add(task);
+        //    }
 
-            // ✅ 5. Recurse into subfolders
-            foreach (var subFolder in localFolder.Children.Where(c => c.IsFolder))
-            {
-                await UploadFolderRecursiveParallelAsync(subFolder, accFolderId, projectId);
-            }
-
-            await Task.WhenAll(uploadTasks);
-        }
-        private async Task UploadFilesParallelAsync(List<FileSystemItemModel> files, string accFolderId, string projectId, int maxParallelism)
-        {
-            var uploadTasks = new List<Task>();
-            using var semaphore = new SemaphoreSlim(maxParallelism);
-
-            foreach (var file in files)
-            {
-                await semaphore.WaitAsync();
-
-                var task = Task.Run(async () =>
-                {
-                    try
-                    {
-                        UploadStatus = $"Uploading {file.Name}";
-                        CurrentUploadIndex++;
-
-                        if (new FileInfo(file.FullPath).Length <= 100 * 1024 * 1024) // 🔥 Small
-                        {
-                            await ExecuteUploadStepAsync(
-                                () => DataService.UploadFileAsync(projectId, accFolderId, file.FullPath),
-                                file.Name
-                            );
-                        }
-                        else // 🔥 Large
-                        {
-                            //    await ExecuteUploadStepAsync(
-                            //        () => DataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath),
-                            //        file.Name
-                            //    );
-                            await DataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath);
-                        }
-                    }
-                    finally
-                    {
-                        semaphore.Release();
-                    }
-                });
-
-                uploadTasks.Add(task);
-            }
-
-            await Task.WhenAll(uploadTasks);
-        }
+        //    await Task.WhenAll(uploadTasks);
+        //}
 
         private int CountFiles(FileSystemItemModel folder)
         {
@@ -432,6 +403,16 @@ namespace ACG_BulkFoldersUpload.ViewModels
         public async Task LogoutAsync()
         {
             await Logout();
+        }
+
+        [RelayCommand]
+        public void CancelUpload()
+        {
+            if (_uploadCancellationTokenSource != null && !_uploadCancellationTokenSource.IsCancellationRequested)
+            {
+                _uploadCancellationTokenSource.Cancel();
+                UploadStatus = "Cancelling...";
+            }
         }
 
 

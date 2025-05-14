@@ -9,8 +9,8 @@ namespace ACG_BulkFoldersUpload.Models
 {
     public class FileSystemItemModel
     {
-        public string Name { get; set; }
-        public string FullPath { get; set; }
+        public required string Name { get; set; }
+        public required string FullPath { get; set; }
         public bool IsFolder { get; set; }
         public ObservableCollection<FileSystemItemModel> Children { get; set; } = new();
        

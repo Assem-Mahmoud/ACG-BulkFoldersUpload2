@@ -222,8 +222,25 @@
                         <TextBlock VerticalAlignment="Center" Text="Upload" />
 
                     </DockPanel>
+                </Button>
+                <Button
+                    Width="120"
+                    Margin="0,0,10,0"
+                    HorizontalAlignment="Right"
+                    Command="{Binding CancelUploadCommand}"
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Visibility="{Binding IsUploading, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <DockPanel>
+                        <materialDesign:PackIcon
+                            Width="25"
+                            Height="25"
+                            Margin="0,0,5,0"
+                            VerticalAlignment="Center"
+                            Kind="UploadOffOutline" />
+                        <TextBlock VerticalAlignment="Center" Text="Cancel" />
 
-
+                    </DockPanel>
                 </Button>
             </DockPanel>
         </Grid>

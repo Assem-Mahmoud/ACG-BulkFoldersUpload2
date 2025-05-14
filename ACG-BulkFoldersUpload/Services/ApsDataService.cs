@@ -10,13 +10,17 @@ using System.Text;
 using ACG_Bridge.Models;
 using ACG_Bridge.Const;
 using Microsoft.VisualBasic.Logging;
+using System.Windows;
+using MessageBox = System.Windows.MessageBox;
+using ACG_BulkFoldersUpload.Helpers;
+using System.Net.NetworkInformation;
 
 namespace ACG_BulkFoldersUpload.Services
 {
     public class ApsDataService
     {
         private readonly HttpClient _client;
-        private string? _currentUploadKey; // 👈 Store uploadKey for commit the multi upload
+      
         public ApsDataService(string accessToken)
         {
             _client = new HttpClient();
@@ -65,51 +69,167 @@ namespace ACG_BulkFoldersUpload.Services
             }
             return projects;
         }
-        public async Task<string> GetTopFolderIdAsync(string projectId)
+        public async Task<List<AccFolderModel>> GetTopFoldersAsync(string projectId,string hub_id)
         {
-            var url = $"https://developer.api.autodesk.com/data/v1/projects/{projectId}/topFolders";
-            var response = await _client.GetAsync(url);
-            response.EnsureSuccessStatusCode();
+            try
+            {
+                // Step 1: Dynamically detect accessible top-level folders
+                var accessibleFolders = await GetAccessibleTopFoldersAsync(projectId, hub_id);
 
-            var json = await response.Content.ReadAsStringAsync();
-            var result = JsonDocument.Parse(json);
+                if (!accessibleFolders.Any())
+                {                
 
-            var folderId = result.RootElement.GetProperty("data")[0].GetProperty("id").GetString();
-            return folderId;
+                    SnackbarService.ShowError($"No accessible folders found. Please contact your project administrator.");
+
+                    return new List<AccFolderModel>();
+                }
+
+                return accessibleFolders;
+            }
+            catch (Exception ex)
+            {
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+
+                SnackbarService.ShowError($"An unexpected error occurred while retrieving folders. Please check the logs.");
+
+                return new List<AccFolderModel>();
+            }
+        }
+        private async Task<List<AccFolderModel>> GetAccessibleTopFoldersAsync(string projectId,string hub_id)
+        {
+            var url = $"https://developer.api.autodesk.com/project/v1/hubs/{hub_id}/projects/{projectId}/topFolders";
+            try
+            {
+                var response = await _client.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+
+                var json = await response.Content.ReadAsStringAsync();
+                var result = JsonDocument.Parse(json);
+
+                var allTopFolders = new List<AccFolderModel>();
+                foreach (var item in result.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    var id = item.GetProperty("id").GetString();
+                    var name = item.GetProperty("attributes").GetProperty("name").GetString();
+
+                    allTopFolders.Add(new AccFolderModel
+                    {
+                        Id = id,
+                        Name = name,
+                        Type = "folders"
+                    });
+                }
+
+                // Step 2: Check each folder for accessibility in parallel
+                var accessibleFolders = new List<AccFolderModel>();
+                var tasks = allTopFolders.Select(async folder =>
+                {
+                    if (await IsFolderAccessibleAsync(projectId, folder.Id))
+                    {
+                        lock (accessibleFolders) // Ensure thread safety
+                        {
+                            accessibleFolders.Add(folder);
+                        }
+                    }
+                });
+
+                await Task.WhenAll(tasks); // Wait for all tasks to complete
+
+                if (accessibleFolders.Count == 0)
+                {
+             
+                    SnackbarService.ShowError($"❌ No accessible folders found. Please contact your project administrator.");
+
+                }
+
+                return accessibleFolders;
+            }
+            catch (Exception ex)
+            {
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+                return new List<AccFolderModel>();
+            }
+        }
+        // Helper Method: Check if the user can access a specific folder
+        private async Task<bool> IsFolderAccessibleAsync(string projectId, string folderId)
+        {
+            var url = $"https://developer.api.autodesk.com/data/v1/projects/{projectId}/folders/{folderId}/contents";
+            try
+            {
+                var response = await _client.GetAsync(url);
+                return response.IsSuccessStatusCode; // Accessible if not forbidden
+            }
+            catch (HttpRequestException ex)
+            {
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+                return false;
+            }
         }
 
         public async Task<List<AccFolderModel>> GetFolderContentsAsync(string projectId, string folderId)
         {
             var url = $"https://developer.api.autodesk.com/data/v1/projects/{projectId}/folders/{folderId}/contents";
-            var response = await _client.GetAsync(url);
-            response.EnsureSuccessStatusCode();
-
-            var json = await response.Content.ReadAsStringAsync();
-            var result = JsonDocument.Parse(json);
-
-            var folders = new List<AccFolderModel>();
-
-            foreach (var item in result.RootElement.GetProperty("data").EnumerateArray())
+            try
             {
-                if (item.GetProperty("type").GetString() == "folders")
+                var response = await _client.GetAsync(url);
+
+                if (!response.IsSuccessStatusCode)
                 {
-                    var id = item.GetProperty("id").GetString();
-                    var name = item.GetProperty("attributes").GetProperty("name").GetString();
+                    // Enhanced Error Logging
+                    var errorDetails = await response.Content.ReadAsStringAsync();
+                   
+                    var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
 
-                    var folder = new AccFolderModel
-                    {
-                        Id = id,
-                        Name = name,
-                        Type = "folders"
-                    };
-
-                    folder.Children.Add(null); // 🔥 Lazy loading placeholder
-
-                    folders.Add(folder);
+                    File.AppendAllText(logPath, $"{DateTime.Now}: {response.StatusCode}\n{url}\n{errorDetails}\n\n");
+                   
+                    SnackbarService.ShowError($"❌ Failed to get folder contents,Check logs.");
+                    return new List<AccFolderModel>();
                 }
-            }
 
-            return folders;
+                var json = await response.Content.ReadAsStringAsync();
+                var result = JsonDocument.Parse(json);
+
+                var folders = new List<AccFolderModel>();
+
+                foreach (var item in result.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    if (item.GetProperty("type").GetString() == "folders")
+                    {
+                        var id = item.GetProperty("id").GetString();
+                        var name = item.GetProperty("attributes").GetProperty("name").GetString();
+
+                        var folder = new AccFolderModel
+                        {
+                            Id = id,
+                            Name = name,
+                            Type = "folders"
+                        };
+
+                        folder.Children.Add(null); // 🔥 Lazy loading placeholder
+
+                        folders.Add(folder);
+                    }
+                }
+
+                return folders;
+            }
+            catch (Exception ex)
+            {
+                // Log any unexpected errors
+               
+                var logPath = LogPaths.CreateLogFilePath("ACG_Bridge_ErrorLog");
+
+                File.AppendAllText(logPath, $"{DateTime.Now}: {ex.Message}\n{ex.StackTrace}\n\n");
+              
+                SnackbarService.ShowError($"❌ Failed to get folder contents,Check logs.");
+                return new List<AccFolderModel>();
+            }
         }
 
 
@@ -348,95 +468,126 @@ namespace ACG_BulkFoldersUpload.Services
             if (!response.IsSuccessStatusCode)
                 throw new Exception($"Failed to create file version: {response.StatusCode} - {result}");
         }
-        private async Task CreateFileVersionWithRetryAsync(string projectId, string folderId, string fileName, string storageUrn)
+       
+
+
+        // Enhanced Method: Ensure Folder Exists with Retry
+        public async Task<string> EnsureFolderExistsAsync(string projectId, string parentFolderId, string folderName, Action<string> log = null)
         {
-            const int maxRetries = 3;
-            int retryCount = 0;
-
-            while (true)
-            {
-                try
-                {
-                    await CreateFileVersionAsync(projectId, folderId, fileName, storageUrn);
-                    break; // ✅ Success
-                }
-                catch (Exception ex)
-                {
-                    if (ex.Message.Contains("ERR_INVALID_STORAGE_URN") && retryCount < maxRetries)
-                    {
-                        retryCount++;
-                        await Task.Delay(3000); // 🔥 Wait 3 seconds then retry
-                        continue;
-                    }
-                    else
-                    {
-                        throw; // ❌ Other errors, rethrow
-                    }
-                }
-            }
-        }
-
-
-        public async Task<string> EnsureFolderExistsAsync(string projectId, string parentFolderId, string folderName)
-        {
+            // Step 1: Check if the folder already exists
             var existing = await GetFolderContentsAsync(projectId, parentFolderId);
-
             var match = existing.FirstOrDefault(f => f.Type == "folders" && f.Name.Equals(folderName, StringComparison.OrdinalIgnoreCase));
 
             if (match != null)
                 return match.Id;
 
-            // If not found, create it
-            return await CreateFolderAsync(projectId, parentFolderId, folderName);
+            // Step 2: Create the folder with retry logic (up to 5 attempts)
+            return await CreateFolderWithRetryAsync(projectId, parentFolderId, folderName,log, maxAttempts: 5);
         }
 
-        public async Task<string> CreateFolderAsync(string projectId, string parentFolderId, string newFolderName)
+        // Enhanced Folder Creation with Retry Logic
+        private async Task<string> CreateFolderWithRetryAsync(string projectId, string parentFolderId, string newFolderName, Action<string> log = null, int maxAttempts = 3)
         {
-            var url = $"https://developer.api.autodesk.com/data/v1/projects/{projectId}/folders";
-
-            var payload = new
+            int delay = 1000; // Initial delay (1 second)
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                jsonapi = new { version = "1.0" },
-                data = new
+                try
                 {
-                    type = "folders",
-                    attributes = new
+                     log?.Invoke($"🚀 Creating folder '{newFolderName}' (attempt {attempt}/{maxAttempts})...");
+
+                    var url = $"https://developer.api.autodesk.com/data/v1/projects/{projectId}/folders";
+                    var payload = new
                     {
-                        name = newFolderName,
-                        extension = new
+                        jsonapi = new { version = "1.0" },
+                        data = new
                         {
-                            type = "folders:autodesk.bim360:Folder",
-                            version = "1.0"
-                        }
-                    },
-                    relationships = new
-                    {
-                        parent = new
-                        {
-                            data = new
+                            type = "folders",
+                            attributes = new
                             {
-                                type = "folders",
-                                id = parentFolderId
+                                name = newFolderName,
+                                extension = new
+                                {
+                                    type = "folders:autodesk.bim360:Folder",
+                                    version = "1.0"
+                                }
+                            },
+                            relationships = new
+                            {
+                                parent = new
+                                {
+                                    data = new
+                                    {
+                                        type = "folders",
+                                        id = parentFolderId
+                                    }
+                                }
                             }
                         }
+                    };
+
+                    var json = JsonSerializer.Serialize(payload);
+                    var content = new StringContent(json, Encoding.UTF8);
+                    content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.api+json");
+
+                    var response = await _client.PostAsync(url, content);
+                    var result = await response.Content.ReadAsStringAsync();
+
+                    // Step 3: Handle Response
+                    if (response.IsSuccessStatusCode)
+                    {
+                         log?.Invoke($"✅ Created folder '{newFolderName}' successfully.");
+                        var doc = JsonDocument.Parse(result);
+                        return doc.RootElement.GetProperty("data").GetProperty("id").GetString();
                     }
+
+                    // Step 4: Detect Specific Errors (500, Quota)
+                    if (response.StatusCode == System.Net.HttpStatusCode.InternalServerError && result.Contains("INTERNAL_DB_ERROR"))
+                    {
+                         log?.Invoke($"⚠️ Database lock error creating folder '{newFolderName}' (attempt {attempt}/{maxAttempts}).");
+
+                        if (attempt == maxAttempts)
+                            throw new Exception($"Failed to create folder '{newFolderName}': {result}");
+
+                        // Exponential backoff delay for retry
+                        await Task.Delay(delay);
+                        delay *= 2; // Double the delay with each retry
+                        continue;
+                    }
+
+                    if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests || result.Contains("Quota limit exceeded"))
+                    {
+                         log?.Invoke($"⚠️ Quota limit exceeded for folder '{newFolderName}' (attempt {attempt}/{maxAttempts}).");
+
+                        if (attempt == maxAttempts)
+                            throw new Exception($"Failed to create folder '{newFolderName}' due to quota limit.");
+
+                        // Exponential backoff delay for retry
+                        await Task.Delay(delay);
+                        delay *= 2;
+                        continue;
+                    }
+
+                    // Other Errors (Directly logged and thrown)
+                    throw new Exception($"Failed to create folder '{newFolderName}': {result}");
                 }
-            };
+                catch (Exception ex)
+                {
+                     log?.Invoke($"❌ Error creating folder '{newFolderName}' (attempt {attempt}/{maxAttempts}): {ex.Message}");
 
-            var json = JsonSerializer.Serialize(payload);
-            var content = new StringContent(json, Encoding.UTF8);
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.api+json");
+                    if (attempt == maxAttempts)
+                        throw new Exception($"Failed to create folder '{newFolderName}' after {maxAttempts} attempts: {ex.Message}");
 
+                    // Delay before next attempt
+                    await Task.Delay(delay);
+                    delay *= 2;
+                }
+            }
 
-            var response = await _client.PostAsync(url, content);
-            var result = await response.Content.ReadAsStringAsync();
-
-            if (!response.IsSuccessStatusCode)
-                throw new Exception($"Failed to create folder '{newFolderName}': {result}");
-
-            var doc = JsonDocument.Parse(result);
-            return doc.RootElement.GetProperty("data").GetProperty("id").GetString();
+            throw new Exception($"Failed to create folder '{newFolderName}' after {maxAttempts} attempts.");
         }
+
+       
+
 
         public void UpdateBearerToken(string newAccessToken)
         {
@@ -450,7 +601,7 @@ namespace ACG_BulkFoldersUpload.Services
 
 
 
-        public async Task UploadLargeFileInChunksAsync(string projectId, string folderId, string filePath, Action<string> log = null, ApsSessionManager sessionManager = null)
+        public async Task UploadLargeFileInChunksAsync(string projectId, string folderId, string filePath, CancellationToken cancellationToken, Action<string> log = null, ApsSessionManager sessionManager = null)
         {
             long fileSize = new FileInfo(filePath).Length;
             var chunkSize = UploadConfig.ChunkSize;
@@ -474,6 +625,8 @@ namespace ACG_BulkFoldersUpload.Services
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read);
             for (int part = 0; part < totalParts; part++)
             {
+                cancellationToken.ThrowIfCancellationRequested(); //Cancel trigger
+
                 // ✅ Refresh token if needed (every chunk)
                 if (sessionManager != null)
                 {
@@ -505,6 +658,11 @@ namespace ACG_BulkFoldersUpload.Services
 
                         success = true;
                     }
+                    catch (OperationCanceledException)
+                    {
+                        log?.Invoke($"❌ Large file upload canceled: {fileInfo.Name}");
+                        return;
+                    }
                     catch (Exception ex)
                     {
                         retries++;
@@ -532,18 +690,7 @@ namespace ACG_BulkFoldersUpload.Services
             log?.Invoke($"✅ Upload complete for {fileName}");
         }
 
-        private async Task CompleteMultipartUploadAsync(string bucket)
-        {
-
-            var url = $"https://developer.api.autodesk.com/oss/v2/buckets/{bucket}/objects/batchcompleteupload";
-
-            var payload = new StringContent("{}", Encoding.UTF8, "application/json");
-
-            var response = await _client.PostAsync(url, payload);
-
-            if (!response.IsSuccessStatusCode)
-                throw new Exception($"Failed to complete multipart upload: {await response.Content.ReadAsStringAsync()}");
-        }
+     
         private async Task BatchCompleteUploadAsync(string bucket, string objectKey, string uploadKey)
         {
             var url = $"https://developer.api.autodesk.com/oss/v2/buckets/{bucket}/objects/batchcompleteupload";
