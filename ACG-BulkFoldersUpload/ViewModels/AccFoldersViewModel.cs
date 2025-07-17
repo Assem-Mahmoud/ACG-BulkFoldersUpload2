@@ -151,6 +151,7 @@ namespace ACG_BulkFoldersUpload.ViewModels
             try
             {
                 await _apsSessionManager.EnsureTokenValidAsync();
+                DataService.UpdateBearerToken(_apsSessionManager.AccessToken);
                 var loadedProjects = await DataService.GetProjectsAsync(hubId);
                 Projects = new ObservableCollection<AccProjectModel>(loadedProjects);
                 FilteredProjects = [.. Projects]; ;
@@ -198,7 +199,7 @@ namespace ACG_BulkFoldersUpload.ViewModels
                     SnackbarService.ShowError("Failed to validate APS token. Please re-authenticate.");                  
                     return;
                 }
-
+                DataService.UpdateBearerToken(_apsSessionManager.AccessToken);
                 // Step 1: Get Accessible Top-Level Folders (Dynamic Detection)
                 var topFolders = await DataService.GetTopFoldersAsync(project.Id, SelectedHub.Id);
                 var projectFilesFolder = topFolders.FirstOrDefault(f => f.Name == "Project Files");
@@ -362,6 +363,8 @@ namespace ACG_BulkFoldersUpload.ViewModels
             SelectedProject = _lastValidSelectedProject;
             IsDropdownOpen = false;
         }
+
+
 
 
     }

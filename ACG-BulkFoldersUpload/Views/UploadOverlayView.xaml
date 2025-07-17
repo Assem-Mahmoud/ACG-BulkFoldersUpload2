@@ -58,6 +58,7 @@
                         Margin="0,10,0,0"
                         HorizontalAlignment="Center"
                         FontSize="18"
+                        TextWrapping="Wrap"
                         Text="{Binding UploadStatus}" />
 
                     <ProgressBar
@@ -76,6 +77,26 @@
                         HorizontalAlignment="Center"
                         FontSize="12"
                         Text="{Binding UploadProgress}" />
+                    
+                 
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 20 0 0">
+                        <materialDesign:PackIcon Kind="FileDocumentMultiple"  Margin="5 0" />
+                        <TextBlock Text="Total: " FontWeight="Bold"/>
+                        <TextBlock Text="{Binding TotalFilesToUpload}" FontWeight="Bold" />
+                    
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 20 0 0">
+                        <materialDesign:PackIcon Kind="CheckCircle"  Foreground="Green"/>
+                        <TextBlock Text="Uploaded: " FontWeight="Bold"/>
+                        <TextBlock Text="{Binding SuccessfulUploads}" FontWeight="Bold" />
+                        <TextBlock Text=" | " />
+                        <materialDesign:PackIcon Kind="AlphaXCircle" Foreground="Red" />
+                        <TextBlock Text="Failed: " FontWeight="Bold"/>
+                        <TextBlock Text="{Binding FailedUploads}"  FontWeight="Bold" />
+                    </StackPanel>
+
 
                     <!--<Border
                         MaxHeight="300"                       
