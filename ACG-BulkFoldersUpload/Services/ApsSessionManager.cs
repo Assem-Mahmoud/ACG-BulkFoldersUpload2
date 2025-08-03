@@ -28,11 +28,7 @@ namespace ACG_BulkFoldersUpload.Services
         }
 
         public async Task<bool> EnsureTokenValidAsync()
-        {
-            //if (TokenExpiresAt == default || TokenExpiresAt < DateTime.UtcNow)
-            //{
-            //    return false;
-            //}
+        {        
 
             // Refresh proactively if close to expiry
             if (DateTime.UtcNow > TokenExpiresAt.AddMinutes(-2))
@@ -50,7 +46,7 @@ namespace ACG_BulkFoldersUpload.Services
                     });
                     return true;
                 }
-                catch
+                catch(Exception ex)
                 {
                     return false;
                 }
@@ -58,6 +54,7 @@ namespace ACG_BulkFoldersUpload.Services
 
             return true;
         }
+
 
     }
 

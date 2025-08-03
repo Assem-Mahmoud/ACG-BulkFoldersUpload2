@@ -8,20 +8,43 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch"
+    AllowDrop="True"
     DataContext="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=DataContext}"
+    DragLeave="LocalPanelView_DragLeave"
+    DragOver="LocalPanelView_DragOver"
+    Drop="LocalPanelView_Drop"
     mc:Ignorable="d">
     <Grid>
+
+
         <materialDesign:Card
             Grid.Row="1"
             Grid.Column="0"
             Margin="10,10,10,0"
-            Padding="10"
             materialDesign:ShadowAssist.Darken="True"
             Background="White"
             BorderBrush="#D0D0D0"
             BorderThickness="1"
             UniformCornerRadius="5">
             <Grid>
+                <!--  Highlighted Border for Drag Area  -->
+                <Border
+                    x:Name="DragHighlightBorder"
+                    Background="Transparent"
+                    BorderBrush="Transparent"
+                    BorderThickness="2"
+                    CornerRadius="5"
+                    IsHitTestVisible="False"
+                    Opacity="0"
+                    SnapsToDevicePixels="True">
+                    <Border.Effect>
+                        <DropShadowEffect
+                            BlurRadius="20"
+                            Opacity="0.7"
+                            ShadowDepth="0"
+                            Color="DodgerBlue" />
+                    </Border.Effect>
+                </Border>
 
                 <!--  View A: Placeholder Before Any Folder Selected  -->
                 <Grid Grid.Row="2" Visibility="{Binding HasLoadedAnyFolder, Converter={StaticResource InverseBoolToVisibilityConverter}}">
@@ -37,10 +60,15 @@
                             FontStyle="Italic"
                             Foreground="#999"
                             Text="No files added yet" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontStyle="Italic"
+                            Foreground="#999"
+                            Text="Drag folder here to be uploaded" />
 
                         <!--  Browse Folder  -->
 
-                        <Button
+                        <!--<Button
                             Grid.Row="1"
                             Width="100"
                             Margin="0,10,0,10"
@@ -56,12 +84,12 @@
                                     Kind="add" />
                                 <TextBlock VerticalAlignment="Center" Text="Add" />
                             </DockPanel>
-                        </Button>
+                        </Button>-->
                     </StackPanel>
                 </Grid>
 
 
-                <Grid Visibility="{Binding HasLoadedAnyFolder, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Grid Margin="10" Visibility="{Binding HasLoadedAnyFolder, Converter={StaticResource BoolToVisibilityConverter}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -80,13 +108,38 @@
 
                         <!--  Browse Folder  -->
                         <Button
+                            x:Name="BtnClear"
                             Grid.Row="1"
                             Width="35"
                             Height="35"
                             Margin="0,0,0,10"
                             Padding="0"
                             HorizontalAlignment="Right"
-                            materialDesign:ButtonAssist.CornerRadius="20"                            
+                            materialDesign:ButtonAssist.CornerRadius="20"
+                            Click="BtnClear_Click"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            ToolTip="Clear">
+                            <DockPanel>
+                                <materialDesign:PackIcon
+                                    Width="20"
+                                    Height="20"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Kind="DeleteEmpty" />
+                            </DockPanel>
+                        </Button>
+                        <!--  Browse Folder  -->
+                        <!--
+                        <Button
+                            DockPanel.Dock="Right"
+                            Grid.Row="1"
+                            Width="35"
+                            Height="35"
+                            Margin="0,0,10,10"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            materialDesign:ButtonAssist.CornerRadius="20"
                             Click="BrowseFolderButton_Click"
                             Style="{StaticResource MaterialDesignOutlinedButton}"
                             ToolTip="Edit">
@@ -98,41 +151,132 @@
                                     VerticalAlignment="Center"
                                     Kind="Edit" />
                             </DockPanel>
-                        </Button>
+                        </Button>-->
                     </DockPanel>
 
 
-                    <!--  Local Folder Tree  -->
                     <ScrollViewer
                         Grid.Row="2"
                         CanContentScroll="True"
+                        HorizontalScrollBarVisibility="Disabled"
+                        PanningMode="VerticalOnly"
                         PreviewMouseWheel="TreeViewScroll_PreviewMouseWheel"
                         VerticalScrollBarVisibility="Auto">
-                        <TreeView ItemsSource="{Binding RootItems}">
-                            <TreeView.ItemTemplate>
-                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <DockPanel>
-                                        <materialDesign:PackIcon
-                                            x:Name="Icon"
-                                            Width="18"
-                                            Height="18"
-                                            Margin="0,0,6,0" />
-                                        <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
-                                    </DockPanel>
 
-                                    <HierarchicalDataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsFolder}" Value="True">
-                                            <Setter TargetName="Icon" Property="Kind" Value="Folder" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding IsFolder}" Value="False">
-                                            <Setter TargetName="Icon" Property="Kind" Value="FileDocument" />
-                                        </DataTrigger>
-                                    </HierarchicalDataTemplate.Triggers>
-                                </HierarchicalDataTemplate>
+                        <Grid>
+                            <ItemsControl ItemsSource="{Binding RootItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Expander Margin="0,5,0,5" IsExpanded="False">
+                                            <Expander.Header>
+                                                <DockPanel  LastChildFill="True">
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontSize="14"
+                                                        FontWeight="Bold"
+                                                        DockPanel.Dock="Left"
+                                                        Text="{Binding Name}"
+                                                        MaxWidth="250"
+                                                        TextWrapping="Wrap" />
+                                                    <Button
+                                                        Width="30"
+                                                        Height="30"    
+                                                        Margin="0 0 10 0"
+                                                        Padding="0"
+                                                        HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center"
+                                                        BorderBrush="Transparent"
+                                                        materialDesign:ButtonAssist.CornerRadius="20"
+                                                        Command="{Binding DataContext.RemoveLocalFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        DockPanel.Dock="Right"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        ToolTip="Remove">
+                                                        <DockPanel>
+                                                            <materialDesign:PackIcon
+                                                                Width="20"
+                                                                Height="20"                                                              
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Kind="DeleteOutline" />
+                                                        </DockPanel>
+                                                    </Button>
 
-                            </TreeView.ItemTemplate>
-                        </TreeView>
+
+
+                                                </DockPanel>
+                                            </Expander.Header>
+                                            <StackPanel Margin="0,10,0,0">
+                                                <!--  ✅ Remove button only for root folders  -->
+                                                <!--<DockPanel LastChildFill="True">
+                                                    <Button
+                                                        Width="20"
+                                                        Height="20"
+                                                        Margin="0,0,5,0"
+                                                        Padding="0"
+                                                        VerticalAlignment="Center"
+                                                        BorderBrush="Transparent"
+                                                        Command="{Binding DataContext.RemoveLocalFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                        ToolTip="Clear">
+                                                        <DockPanel>
+                                                            <materialDesign:PackIcon
+                                                                Width="20"
+                                                                Height="20"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Kind="MinusCircle" />
+                                                        </DockPanel>
+                                                    </Button>
+                                                    <TextBlock
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="14"
+                                                        FontWeight="Bold"
+                                                        Text="{Binding Name}"
+                                                        TextWrapping="Wrap" />
+                                                </DockPanel>-->
+
+                                                <!--  ✅ TreeView without individual scroll, wrapped text  -->
+                                                <TreeView ItemsSource="{Binding Children}">
+                                                    <TreeView.ItemTemplate>
+                                                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                                            <DockPanel LastChildFill="True">
+                                                                <materialDesign:PackIcon
+                                                                    x:Name="Icon"
+                                                                    Width="18"
+                                                                    Height="18"
+                                                                    Margin="0,0,6,0" />
+                                                                <TextBlock
+                                                                    MaxWidth="250"
+                                                                    VerticalAlignment="Center"
+                                                                    Text="{Binding Name}"
+                                                                    TextTrimming="CharacterEllipsis"
+                                                                    TextWrapping="NoWrap" />
+                                                            </DockPanel>
+
+                                                            <HierarchicalDataTemplate.Triggers>
+                                                                <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                                                                    <Setter TargetName="Icon" Property="Kind" Value="Folder" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsFolder}" Value="False">
+                                                                    <Setter TargetName="Icon" Property="Kind" Value="FileDocument" />
+                                                                </DataTrigger>
+                                                            </HierarchicalDataTemplate.Triggers>
+                                                        </HierarchicalDataTemplate>
+                                                    </TreeView.ItemTemplate>
+                                                </TreeView>
+                                            </StackPanel>
+                                        </Expander>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
                     </ScrollViewer>
+
+
+
                 </Grid>
 
             </Grid>

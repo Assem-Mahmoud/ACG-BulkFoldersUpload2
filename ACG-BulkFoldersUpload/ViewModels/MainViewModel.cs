@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ using ACG_BulkFoldersUpload.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MaterialDesignThemes.Wpf;
+using System.Net.NetworkInformation;
 
 namespace ACG_BulkFoldersUpload.ViewModels
 {
@@ -47,7 +49,15 @@ namespace ACG_BulkFoldersUpload.ViewModels
         [ObservableProperty]
         private bool isAuthenticating;
 
-        public string UploadProgress => $"File {CurrentUploadIndex} of {TotalFilesToUpload}";
+        [ObservableProperty]
+        private int successfulUploads;
+
+        [ObservableProperty]
+        private int failedUploads;
+
+        public string UploadProgress => TotalFilesToUpload > 0
+      ? $"{(CurrentUploadIndex * 100) / TotalFilesToUpload}% completed"
+      : "0% completed";
 
         partial void OnCurrentUploadIndexChanged(int oldValue, int newValue) =>
             OnPropertyChanged(nameof(UploadProgress));
@@ -57,6 +67,8 @@ namespace ACG_BulkFoldersUpload.ViewModels
 
         private CancellationTokenSource _uploadCancellationTokenSource;
 
+        private bool _isNetworkAvailable;
+
 
         public MainViewModel()
         {
@@ -64,6 +76,8 @@ namespace ACG_BulkFoldersUpload.ViewModels
             DataService = new ApsDataService(SessionManager.AccessToken); // Empty at start
             LocalVM = new LocalFoldersViewModel();
             AccVM = new AccFoldersViewModel(SessionManager, DataService);
+
+            _isNetworkAvailable = NetworkInterface.GetIsNetworkAvailable();
         }
 
 
@@ -89,11 +103,13 @@ namespace ACG_BulkFoldersUpload.ViewModels
 
                 if (valid)
                 {
-                    // 🔥 Update DataService with fresh token after refresh (important)
-                    DataService.UpdateBearerToken(SessionManager.AccessToken);
+                 
 
                     // 🔥 Initialize AccVM's internal _dataService (if it uses its own internal reference)
                     AccVM.InitializeDataService(SessionManager.AccessToken);
+
+                    // 🔥 Update DataService with fresh token after refresh (important)
+                    DataService.UpdateBearerToken(SessionManager.AccessToken);
 
                     // Load hubs to validate everything works
                     var loadedHubs = await DataService.GetHubsAsync();
@@ -129,26 +145,34 @@ namespace ACG_BulkFoldersUpload.ViewModels
         [RelayCommand]
         public async Task UploadFolderAsync()
         {
-            if (LocalVM.SelectedLocalFolder == null || AccVM.SelectedAccTargetFolder == null || AccVM.SelectedProject == null)
+            if (LocalVM.RootItems == null || LocalVM.RootItems.Count == 0)
             {
-                SnackbarService.ShowWarning("⚠️ Please select both target ACC folder and local folder to upload.");
+                SnackbarService.ShowWarning("Please make sure to add local folders first.");
                 return;
             }
 
-            await SessionManager.EnsureTokenValidAsync();
+            if (AccVM.SelectedAccTargetFolder == null || AccVM.SelectedProject == null)
+            {
+                SnackbarService.ShowWarning("Please make sure to select a target ACC folder and project.");
+                return;
+            }
+
+            //await SessionManager.EnsureTokenValidAsync();
 
             IsUploading = true;
             UploadStatus = "🚀 Preparing upload...";
             UploadActivityLog.Clear();
             UploadErrors.Clear();
             CurrentUploadIndex = 0;
-            TotalFilesToUpload = CountFiles(LocalVM.SelectedLocalFolder);
+            SuccessfulUploads = 0;
+            FailedUploads = 0;
+            TotalFilesToUpload = CountAllFiles(LocalVM.RootItems);
 
             _uploadCancellationTokenSource = new CancellationTokenSource();
             var cancellationToken = _uploadCancellationTokenSource.Token;
 
             LogUploadActivity($"🔹 Starting upload - Total Files: {TotalFilesToUpload}");
-            SnackbarService.ShowInfo("🚀 Upload started...");
+            SnackbarService.ShowInfo("Upload started...");
 
             try
             {
@@ -159,26 +183,30 @@ namespace ACG_BulkFoldersUpload.ViewModels
                     UploadErrors,
                     status => UploadStatus = status,
                     delta => CurrentUploadIndex += delta,
-                    value => CurrentUploadIndex = value // ← _setProgress delegate
+                    value => CurrentUploadIndex = value,
+                    count => SuccessfulUploads += count, // Success
+                    count => FailedUploads += count      // Failure
                 );
+                // ✅ Upload each root folder independently
+                foreach (var localFolder in LocalVM.RootItems)
+                {
+                    await manager.UploadFolderRecursiveParallelAsync(
+                        localFolder,
+                        AccVM.SelectedAccTargetFolder.Id,
+                        AccVM.SelectedProject.Id,
+                        cancellationToken);
+                }
 
-                await manager.UploadFolderRecursiveParallelAsync(
-                    LocalVM.SelectedLocalFolder,
-                    AccVM.SelectedAccTargetFolder.Id,
-                    AccVM.SelectedProject.Id,
-                    cancellationToken
-                );
-
-              
 
                 if (UploadErrors.Any())
                 {
-                    SnackbarService.ShowWarning("⚠️ Upload completed with some errors! Check the logs.");
+                    SnackbarService.ShowWarning("Upload completed with some errors! Check the logs.");
                     LogUploadActivity($"⚠️ Upload completed with {UploadErrors.Count} errors.");
+                   
                 }
                 else
                 {
-                    SnackbarService.ShowSuccess("✅ Upload completed successfully!");
+                    SnackbarService.ShowSuccess("Upload completed successfully!");
                     LogUploadActivity($"✅ Upload completed successfully without errors.");
                 }
             }
@@ -198,60 +226,36 @@ namespace ACG_BulkFoldersUpload.ViewModels
             {
                 RefreshAccFolderTree(); // Re-Fetching ACC project folders
 
-                LogUploadActivity($"✅ Uploading process ended.");
+                LogUploadActivity($"✅✅✅✅ Uploading process ended. ✅✅✅✅");
+              
 
                 // 🔥 Automatically save logs to a file
                 string logPath = LogPaths.CreateLogFilePath("Upload");
                 await File.WriteAllLinesAsync(logPath, UploadActivityLog);
+                if (UploadErrors.Any())
+                {                    
+                    await File.WriteAllLinesAsync(logPath, UploadErrors);
+
+                }
                 LogUploadActivity($"📄 Logs saved at: {logPath}");
 
                 _uploadCancellationTokenSource?.Dispose();
-                await Task.Delay(500); // Smooth UX pause
+                await Task.Delay(1000); // Smooth UX pause
                 IsUploading = false;
             }
         }
 
 
 
-        //private async Task UploadFilesParallelAsync(List<FileSystemItemModel> files, string accFolderId, string projectId, int maxParallelism)
-        //{
-        //    var uploadTasks = new List<Task>();
-        //    using var semaphore = new SemaphoreSlim(maxParallelism);
-
-        //    foreach (var file in files)
-        //    {
-        //        await semaphore.WaitAsync();
-
-        //        var task = Task.Run(async () =>
-        //        {
-        //            try
-        //            {
-        //                UploadStatus = $"Uploading {file.Name}";
-        //                CurrentUploadIndex++;
-
-        //                if (new FileInfo(file.FullPath).Length <= 100 * 1024 * 1024) // 🔥 Small
-        //                {
-        //                    await ExecuteUploadStepAsync(
-        //                        () => DataService.UploadFileAsync(projectId, accFolderId, file.FullPath),
-        //                        file.Name
-        //                    );
-        //                }
-        //                else // 🔥 Large
-        //                {                      
-        //                    await DataService.UploadLargeFileInChunksAsync(projectId, accFolderId, file.FullPath);
-        //                }
-        //            }
-        //            finally
-        //            {
-        //                semaphore.Release();
-        //            }
-        //        });
-
-        //        uploadTasks.Add(task);
-        //    }
-
-        //    await Task.WhenAll(uploadTasks);
-        //}
+        private int CountAllFiles(ObservableCollection<FileSystemItemModel> folders)
+        {
+            int count = 0;
+            foreach (var folder in folders)
+            {
+                count += CountFiles(folder);
+            }
+            return count;
+        }
 
         private int CountFiles(FileSystemItemModel folder)
         {
@@ -267,88 +271,8 @@ namespace ACG_BulkFoldersUpload.ViewModels
             {
                 UploadActivityLog.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
             });
-        }
-
-        private async Task<UploadResult> ExecuteUploadStepAsync(Func<Task> uploadAction, string fileName, int maxAttempts = 2)
-        {
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
-            {
-                try
-                {
-                    // Optional: proactive refresh check
-                    await SessionManager.EnsureTokenValidAsync();
-
-                    if (attempt > 1)
-                        LogUploadActivity($"🔁 Retrying {fileName} (attempt {attempt}/{maxAttempts})...");
-
-                    await uploadAction();
-                    LogUploadActivity($"✅ Uploaded {fileName}");
-                    return new UploadResult { Success = true, FileName = fileName, WasRetried = attempt > 1 };
-                }
-                catch (Exception ex)
-                {
-                    // ⚡ Check if Unauthorized (401)
-                    if (ex.Message.Contains("401") || ex.Message.Contains("Unauthorized"))
-                    {
-                        var refreshed = await RefreshAccessTokenAsync();
-                        if (refreshed)
-                        {
-                            attempt--; // Retry this step
-                            continue;
-                        }
-                        else
-                        {
-                            throw new Exception("Failed to refresh token, upload cannot continue.");
-                        }
-                    }
-                    if (attempt == maxAttempts)
-                    {
-                        //UploadErrors.Add(new UploadErrorModel() { Timestamp = DateTime.Now, FileName = fileName, ErrorMessage = ex.Message });
-                        LogUploadActivity($"❌ Failed to upload {fileName}: {ex.Message}");
-                        return new UploadResult { Success = false, FileName = fileName, ErrorMessage = ex.Message, WasRetried = true };
-                    }
-
-                    await Task.Delay(1000); // wait before retry
-                }
-            }
-
-            return new UploadResult { Success = false, FileName = fileName, ErrorMessage = "Unknown error", WasRetried = true };
-        }
-
-        private async Task<bool> RefreshAccessTokenAsync()
-        {
-            try
-            {
-                LogUploadActivity("🔄 Token expired. Attempting refresh...");
-
-                var authService = new ApsAuthService();
-                var tokenResponse = await authService.ExchangeRefreshTokenAsync(RefreshToken);
-
-                // Update local in-memory variables
-                AccessToken = tokenResponse.access_token;
-                RefreshToken = tokenResponse.refresh_token; // Sometimes refresh token rotates!
-                TokenExpiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.expires_in);
-
-                // 🔥 Update TokenStorage on disk
-                TokenStorage.SaveToken(new StoredTokenModel
-                {
-                    AccessToken = AccessToken,
-                    RefreshToken = RefreshToken,
-                    ExpiresAt = TokenExpiresAt
-                });
-
-                // 🔥 Update DataService client
-                DataService.UpdateBearerToken(AccessToken);
-
-                LogUploadActivity("✅ Token refreshed successfully.");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LogUploadActivity($"❌ Token refresh failed: {ex.Message}");
-                return false;
-            }
-        }
+        }       
+             
 
         private void RefreshAccFolderTree()
         {
@@ -415,6 +339,45 @@ namespace ACG_BulkFoldersUpload.ViewModels
             }
         }
 
+
+        private void OnNetworkAvailabilityChanged(object sender, NetworkAvailabilityEventArgs e)
+        {
+            _isNetworkAvailable = e.IsAvailable;
+
+            if (!_isNetworkAvailable)
+            {
+                PauseUpload();
+                SnackbarService.ShowWarning("⚠️ Network disconnected. Upload paused.");
+            }
+            else
+            {
+                ResumeUpload();
+                SnackbarService.ShowInfo("✅ Network reconnected. Upload resumed.");
+            }
+        }
+
+        private void PauseUpload()
+        {
+            _uploadCancellationTokenSource?.Cancel();
+            IsUploading = false;
+            UploadStatus = "Upload paused. Waiting for network connection...";
+        }
+
+        private async void ResumeUpload()
+        {
+            if (LocalVM.SelectedLocalFolder == null || AccVM.SelectedAccTargetFolder == null || AccVM.SelectedProject == null)
+            {
+                SnackbarService.ShowWarning("Please make sure to select target ACC folder and upload local folders first");
+                return;
+            }
+
+            // Only resume if previously paused
+            if (!IsUploading)
+            {
+                _uploadCancellationTokenSource = new CancellationTokenSource();
+                await UploadFolderAsync(); // Automatically resumes the upload
+            }
+        }
 
 
 

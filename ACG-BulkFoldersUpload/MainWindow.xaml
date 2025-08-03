@@ -8,7 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:views="clr-namespace:ACG_BulkFoldersUpload.Views"
     Title="A."
-    Width="800"
+    Width="900"
     Height="600"
     AllowsTransparency="True"
     Background="Transparent"
@@ -227,20 +227,12 @@
                     Width="120"
                     Margin="0,0,10,0"
                     HorizontalAlignment="Right"
+                    Content="Cancel"
                     Command="{Binding CancelUploadCommand}"
                     DockPanel.Dock="Right"
                     Style="{StaticResource MaterialDesignRaisedButton}"
                     Visibility="{Binding IsUploading, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <DockPanel>
-                        <materialDesign:PackIcon
-                            Width="25"
-                            Height="25"
-                            Margin="0,0,5,0"
-                            VerticalAlignment="Center"
-                            Kind="UploadOffOutline" />
-                        <TextBlock VerticalAlignment="Center" Text="Cancel" />
-
-                    </DockPanel>
+                   
                 </Button>
             </DockPanel>
         </Grid>

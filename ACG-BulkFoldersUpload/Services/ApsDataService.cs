@@ -73,6 +73,7 @@ namespace ACG_BulkFoldersUpload.Services
         {
             try
             {
+                
                 // Step 1: Dynamically detect accessible top-level folders
                 var accessibleFolders = await GetAccessibleTopFoldersAsync(projectId, hub_id);
 
@@ -601,8 +602,10 @@ namespace ACG_BulkFoldersUpload.Services
 
 
 
-        public async Task UploadLargeFileInChunksAsync(string projectId, string folderId, string filePath, CancellationToken cancellationToken, Action<string> log = null, ApsSessionManager sessionManager = null)
-        {
+        public async Task UploadLargeFileInChunksAsync(string projectId, string folderId, string filePath, CancellationToken cancellationToken, Action<string> log, ApsSessionManager sessionManager)
+        {           
+           // await sessionManager.EnsureTokenValidAsync();
+
             long fileSize = new FileInfo(filePath).Length;
             var chunkSize = UploadConfig.ChunkSize;
             int totalParts = (int)Math.Ceiling((double)fileSize / chunkSize);
@@ -627,12 +630,12 @@ namespace ACG_BulkFoldersUpload.Services
             {
                 cancellationToken.ThrowIfCancellationRequested(); //Cancel trigger
 
-                // ✅ Refresh token if needed (every chunk)
-                if (sessionManager != null)
-                {
-                   var isValid= await sessionManager.EnsureTokenValidAsync();
-                    log?.Invoke($"Is token valid: {isValid}");
-                }
+                //// ✅ Refresh token if needed (every chunk)
+                //if (sessionManager != null)
+                //{
+                //   var isValid= await sessionManager.EnsureTokenValidAsync();
+                //    log?.Invoke($"Is token valid: {isValid}");
+                //}
 
                 var buffer = new byte[Math.Min(chunkSize, fileInfo.Length - fs.Position)];
                 await fs.ReadAsync(buffer, 0, buffer.Length);
@@ -650,13 +653,24 @@ namespace ACG_BulkFoldersUpload.Services
 
                         using var putClient = new HttpClient();
                         var response = await putClient.PutAsync(urls[part], content);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            log?.Invoke($"✅ Chunk {part + 1}/{totalParts} uploaded for {fileName}");
+                            success = true;
+                        }
+                        else
+                        {
+                            var error = await response.Content.ReadAsStringAsync();
+                            log?.Invoke($"❌ Chunk {part + 1}/{totalParts} upload failed: {error}");
 
-                        if (!response.IsSuccessStatusCode)
-                            throw new Exception($"Chunk {part + 1} upload failed: {await response.Content.ReadAsStringAsync()}");
+                            // 🔥 Detect URL Expiry Error and get new URLs
+                            if (error.Contains("Request has expired"))
+                            {
+                                log?.Invoke($"🔁 Chunk {part + 1} URL expired, refreshing signed URL...");
+                                signedResult = await GetSignedMultipartUploadUrlsAsync(storageUrn, totalParts, bucket, objectKey);
+                            }
+                        }
 
-                        log?.Invoke($"✅ Chunk {part + 1}/{totalParts} uploaded for {fileName}");
-
-                        success = true;
                     }
                     catch (OperationCanceledException)
                     {
@@ -756,7 +770,7 @@ namespace ACG_BulkFoldersUpload.Services
         {
 
 
-            var partsUrl = $"https://developer.api.autodesk.com/oss/v2/buckets/{bucket}/objects/{objectKey}/signeds3upload?parts={totalParts}&minutesExpiration=5";
+            var partsUrl = $"https://developer.api.autodesk.com/oss/v2/buckets/{bucket}/objects/{objectKey}/signeds3upload?parts={totalParts}&minutesExpiration=10";
 
             var request = new HttpRequestMessage(HttpMethod.Get, partsUrl);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

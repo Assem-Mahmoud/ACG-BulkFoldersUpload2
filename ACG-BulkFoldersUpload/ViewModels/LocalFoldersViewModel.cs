@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using ACG_BulkFoldersUpload.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace ACG_BulkFoldersUpload.ViewModels
 {
@@ -62,6 +63,19 @@ namespace ACG_BulkFoldersUpload.ViewModels
                 });
 
             return item;
+        }
+
+        [RelayCommand]
+        private void RemoveLocalFolder(FileSystemItemModel folder)
+        {
+            if (folder != null)
+            {
+                RootItems.Remove(folder);
+            }
+
+            if (RootItems.Any())
+                HasLoadedAnyFolder = true;
+            else HasLoadedAnyFolder = false;
         }
 
     }
