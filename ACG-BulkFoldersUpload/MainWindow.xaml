@@ -10,10 +10,12 @@
     Title="A."
     Width="900"
     Height="600"
+    MinWidth="900"
+    MinHeight="600"
     AllowsTransparency="True"
     Background="Transparent"
     Icon="AppIcon.ico"
-    ResizeMode="NoResize"
+    ResizeMode="CanResizeWithGrip"
     Style="{StaticResource MaterialDesignWindow}"
     WindowStyle="None"
     mc:Ignorable="d">
@@ -39,99 +41,101 @@
             </Grid.RowDefinitions>
 
             <materialDesign:Snackbar
-                x:Name="GlobalSnackbar" 
-                Cursor="Hand"
-                Grid.Row="1" 
-                IsHitTestVisible="True"          
+                x:Name="GlobalSnackbar"
+                Grid.Row="1"
                 Width="387"
-                               HorizontalAlignment="Center"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 Panel.ZIndex="999"
-              
+                Cursor="Hand"
+                IsHitTestVisible="True"
                 MessageQueue="{Binding SnackbarMessageQueue, Mode=OneWay}" />
 
             <!--  🔹 Top AppBar (Title + Close + Progress)  -->
-            <Grid Grid.ColumnSpan="3" MouseDown="TitleBar_MouseDown">
-                <DockPanel Height="40" Background="{StaticResource MaterialDesignShadowBrush}">
-                    <TextBlock
-                        Margin="10,0,0,0"
-                        VerticalAlignment="Center"
-                        DockPanel.Dock="Left"
-                        FontSize="16"
-                        FontWeight="Bold"
-                        Foreground="White"
-                        Text="ACG Bridge" />
+            <Border Grid.ColumnSpan="3" CornerRadius="15">
+                <Grid MouseDown="TitleBar_MouseDown">
+                    <DockPanel Height="40" Background="{StaticResource MaterialDesignShadowBrush}">
+                        <TextBlock
+                            Margin="10,0,0,0"
+                            VerticalAlignment="Center"
+                            DockPanel.Dock="Left"
+                            FontSize="16"
+                            FontWeight="Bold"
+                            Foreground="White"
+                            Text="AMANA Bridge" />
 
-                    <Button
-                        Width="40"
-                        Height="25"
-                        Margin="0,0,10,0"
-                        HorizontalAlignment="Right"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        Click="CloseButton_Click"
-                        Cursor="Hand"
-                        DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignToolButton}"
-                        ToolTip="Close">
-                        <materialDesign:PackIcon
-                            Width="20"
-                            Height="20"
-                            Foreground="White"
-                            Kind="Close" />
-                    </Button>
-                    <Button
-                        x:Name="btn_logs"
-                        Width="30"
-                        Height="30"
-                        HorizontalAlignment="Right"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        Click="btn_logs_Click"
-                        Cursor="Hand"
-                        DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignToolButton}"
-                        ToolTip="Open logs">
-                        <materialDesign:PackIcon
-                            Width="20"
-                            Height="20"
-                            Foreground="White"
-                            Kind="NoteMultipleOutline" />
-                    </Button>
-                    <Button
-                        Width="30"
-                        Height="30"
-                        HorizontalAlignment="Right"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        Command="{Binding LogoutCommand}"
-                        Cursor="Hand"
-                        DockPanel.Dock="Right"
-                        Style="{StaticResource MaterialDesignToolButton}"
-                        ToolTip="Logout"
-                        Visibility="{Binding DataContext.IsAuthenticating, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}">
-                        <materialDesign:PackIcon
-                            Width="20"
-                            Height="20"
-                            Foreground="White"
-                            Kind="Logout" />
-                    </Button>
-                </DockPanel>
+                        <Button
+                            Width="40"
+                            Height="25"
+                            Margin="0,0,10,0"
+                            HorizontalAlignment="Right"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            Click="CloseButton_Click"
+                            Cursor="Hand"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MaterialDesignToolButton}"
+                            ToolTip="Close">
+                            <materialDesign:PackIcon
+                                Width="20"
+                                Height="20"
+                                Foreground="White"
+                                Kind="Close" />
+                        </Button>
+                        <Button
+                            x:Name="btn_logs"
+                            Width="30"
+                            Height="30"
+                            HorizontalAlignment="Right"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            Click="btn_logs_Click"
+                            Cursor="Hand"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MaterialDesignToolButton}"
+                            ToolTip="Open logs">
+                            <materialDesign:PackIcon
+                                Width="20"
+                                Height="20"
+                                Foreground="White"
+                                Kind="NoteMultipleOutline" />
+                        </Button>
+                        <Button
+                            Width="30"
+                            Height="30"
+                            HorizontalAlignment="Right"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            Command="{Binding LogoutCommand}"
+                            Cursor="Hand"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MaterialDesignToolButton}"
+                            ToolTip="Logout"
+                            Visibility="{Binding DataContext.IsAuthenticating, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                            <materialDesign:PackIcon
+                                Width="20"
+                                Height="20"
+                                Foreground="White"
+                                Kind="Logout" />
+                        </Button>
+                    </DockPanel>
 
-                <!--  Global Progress Bar  -->
-                <ProgressBar
-                    Height="8"
-                    Margin="0,0,0,-8"
-                    VerticalAlignment="Bottom"
-                    IsIndeterminate="True">
-                    <ProgressBar.Visibility>
-                        <MultiBinding Converter="{StaticResource MultiBooleanOrConverter}">
-                            <Binding Path="LocalVM.IsLoading" />
-                            <Binding Path="AccVM.IsLoading" />
-                        </MultiBinding>
-                    </ProgressBar.Visibility>
-                </ProgressBar>
-            </Grid>
+                    <!--  Global Progress Bar  -->
+                    <ProgressBar
+                        Height="8"
+                        Margin="0,0,0,-8"
+                        VerticalAlignment="Bottom"
+                        IsIndeterminate="True">
+                        <ProgressBar.Visibility>
+                            <MultiBinding Converter="{StaticResource MultiBooleanOrConverter}">
+                                <Binding Path="LocalVM.IsLoading" />
+                                <Binding Path="AccVM.IsLoading" />
+                            </MultiBinding>
+                        </ProgressBar.Visibility>
+                    </ProgressBar>
+                </Grid>
+            </Border>
+
 
             <!--  Panels container  -->
             <Grid Grid.Row="1" Visibility="{Binding DataContext.IsUploading, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}">
@@ -191,9 +195,10 @@
                     FontWeight="Bold"
                     Foreground="Black"
                     Text="AMANA." />
-                <materialDesign:PackIcon Kind="Copyright"
-                                         VerticalAlignment="Top"
-                                         Margin="0 10 0 0"/>
+                <materialDesign:PackIcon
+                    Margin="0,10,0,0"
+                    VerticalAlignment="Top"
+                    Kind="Copyright" />
                 <!--  📄 Footer version info  -->
                 <TextBlock
                     Margin="0,0,0,8"
@@ -227,13 +232,11 @@
                     Width="120"
                     Margin="0,0,10,0"
                     HorizontalAlignment="Right"
-                    Content="Cancel"
                     Command="{Binding CancelUploadCommand}"
+                    Content="Cancel"
                     DockPanel.Dock="Right"
                     Style="{StaticResource MaterialDesignRaisedButton}"
-                    Visibility="{Binding IsUploading, Converter={StaticResource BoolToVisibilityConverter}}">
-                   
-                </Button>
+                    Visibility="{Binding IsUploading, Converter={StaticResource BoolToVisibilityConverter}}" />
             </DockPanel>
         </Grid>
     </Border>
